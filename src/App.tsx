@@ -6,11 +6,11 @@ import { Player } from './components/Player';
 import { Home } from './pages/Home';
 import { Search } from './pages/Search';
 import { Library, AIPlaylist } from './pages/Library';
-import { AIJourney } from './pages/AIJourney';
+import { CreatePlaylist } from './pages/CreatePlaylist';
 import { AIDJ } from './pages/AIDJ';
 
 function App() {
-  const [activeTab, setActiveTab] = useState<'home' | 'search' | 'library' | 'journey'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'search' | 'library' | 'create'>('home');
   const [showDJOverlay, setShowDJOverlay] = useState<boolean>(false);
   const [aiPlaylists, setAiPlaylists] = useState<AIPlaylist[]>([]);
   
@@ -43,8 +43,8 @@ function App() {
             onAddAIPlaylist={(newPlaylist) => setAiPlaylists(prev => [...prev, newPlaylist])} 
           />
         );
-      case 'journey':
-        return <AIJourney />;
+      case 'create':
+        return <CreatePlaylist />;
       default:
         return <Home setActiveTab={setActiveTab} onStartDJ={() => setShowDJOverlay(true)} />;
     }

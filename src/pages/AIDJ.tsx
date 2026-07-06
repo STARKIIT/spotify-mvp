@@ -9,7 +9,7 @@ interface AIDJProps {
 }
 
 export const AIDJ: React.FC<AIDJProps> = ({ onClose }) => {
-  const { playTrack, history } = usePlayback();
+  const { playTrack, history, isExploreMode, setExploreMode, isNoRepeats, setNoRepeats } = usePlayback();
   
   const [statusText, setStatusText] = useState<string>('Tuning in...');
   const [speechText, setSpeechText] = useState<string>('');
@@ -157,9 +157,38 @@ export const AIDJ: React.FC<AIDJProps> = ({ onClose }) => {
           <ArrowLeft size={16} />
           <span>Exit DJ</span>
         </button>
-        <div className="flex items-center space-x-1.5 bg-neutral-900 border border-neutral-800 rounded-full px-3 py-1">
-          <span className={`w-2 h-2 rounded-full ${isSpeaking ? 'bg-spotify-green animate-ping' : 'bg-neutral-600'}`} />
-          <span className="text-[10px] font-bold text-white uppercase tracking-wider">{statusText}</span>
+
+        {/* Toggles and status */}
+        <div className="flex items-center space-x-2">
+          {/* No Repeats Toggle */}
+          <button
+            onClick={() => setNoRepeats(!isNoRepeats)}
+            className={`text-[7px] font-extrabold uppercase px-2 py-1 rounded border transition-all ${
+              isNoRepeats
+                ? 'bg-spotify-green text-black border-spotify-green'
+                : 'bg-neutral-900 text-spotify-silver border-neutral-800'
+            }`}
+          >
+            No Repeats
+          </button>
+
+          {/* Explorer Toggle */}
+          <button
+            onClick={() => setExploreMode(!isExploreMode)}
+            className={`text-[7px] font-extrabold uppercase px-2 py-1 rounded border transition-all flex items-center space-x-0.5 ${
+              isExploreMode
+                ? 'bg-spotify-green text-black border-spotify-green'
+                : 'bg-neutral-900 text-spotify-silver border-neutral-800'
+            }`}
+          >
+            <Sparkles size={6} fill={isExploreMode ? "currentColor" : "none"} />
+            <span>Explorer</span>
+          </button>
+
+          <div className="flex items-center space-x-1 bg-neutral-900 border border-neutral-800 rounded-full px-2.5 py-1">
+            <span className={`w-1.5 h-1.5 rounded-full ${isSpeaking ? 'bg-spotify-green animate-ping' : 'bg-neutral-600'}`} />
+            <span className="text-[8px] font-bold text-white uppercase tracking-wider">{statusText}</span>
+          </div>
         </div>
       </div>
 
@@ -193,6 +222,11 @@ export const AIDJ: React.FC<AIDJProps> = ({ onClose }) => {
 
       {/* Bottom Controls */}
       <div className="space-y-4">
+        {/* Sensitive data disclaimer (Screen 3 mockup) */}
+        <p className="text-[9px] text-neutral-500 font-semibold max-w-[220px] mx-auto leading-relaxed">
+          You're talking to an AI DJ. Do not include sensitive data.
+        </p>
+
         {targetTrack && (
           <div className="bg-neutral-900/40 border border-neutral-800/40 rounded-xl p-3 flex items-center space-x-3 text-left max-w-xs mx-auto">
             <img 

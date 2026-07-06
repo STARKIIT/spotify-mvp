@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, Pause, SkipForward, SkipBack, Heart, ChevronDown, Repeat, BarChart2 } from 'lucide-react';
+import { Play, Pause, SkipForward, SkipBack, Heart, ChevronDown, Repeat, BarChart2, X, Check, Sparkles } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 import { cosineSimilarity } from '../utils/vectorMath';
 import { AIDebugger } from './AIDebugger';
@@ -12,18 +12,21 @@ export const Player: React.FC = () => {
     duration,
     isRepeating,
     likedTrackIds,
-    isJourneyActive,
-    journeyPath,
-    journeyIntent,
-    activeJourneyIndex,
+    isExploreMode,
+    setExploreMode,
+    isNoRepeats,
+    setNoRepeats,
     permanentTaste,
+    playlistName,
     play,
     pause,
     next,
     prev,
     seek,
     toggleLike,
-    toggleRepeat
+    toggleRepeat,
+    rejectTrack,
+    acceptTrack
   } = usePlayback();
 
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
@@ -33,54 +36,48 @@ export const Player: React.FC = () => {
 
   const isLiked = likedTrackIds.includes(currentTrack.id);
 
+  // Cosine similarity to permanent taste
+  const similarity = cosineSimilarity(permanentTaste, currentTrack.embedding);
+
   // Classify current track
   const getTrackLabel = (): { label: string; color: string; desc: string } => {
-    if (isJourneyActive) {
-      // In Journey Mode, label is determined by the journey step
-      if (activeJourneyIndex === 0) {
-        return { 
-          label: 'Familiar', 
-          color: 'bg-rose-500 text-white border-rose-400',
-          desc: 'Selected from your top genres and liked history.' 
-        };
-      } else if (activeJourneyIndex <= 2) {
-        return { 
-          label: 'Bridge', 
-          color: 'bg-purple-600 text-white border-purple-500',
-          desc: 'A transitional song connecting your known taste to new areas.' 
-        };
-      } else if (activeJourneyIndex <= 4) {
-        return { 
-          label: 'Discovery', 
-          color: 'bg-white text-black border-neutral-200',
-          desc: 'A completely new song outside your typical playlist.' 
-        };
-      } else {
-        return { 
-          label: 'Hidden Gem 💎', 
-          color: 'bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-500 text-black border-amber-300 font-bold',
-          desc: 'An undiscovered song with low popularity that matches your temporary taste!' 
-        };
-      }
-    } else {
-      // Standard mode: classify by cosine similarity to permanentTaste
-      const similarity = cosineSimilarity(permanentTaste, currentTrack.embedding);
+    if (isExploreMode) {
       if (similarity >= 0.75) {
         return { 
           label: 'Familiar', 
-          color: 'bg-rose-500 text-white border-rose-400',
+          color: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
+          desc: 'Quarantined matching song from your familiar taste space.' 
+        };
+      } else if (similarity >= 0.45) {
+        return { 
+          label: 'Bridge', 
+          color: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
+          desc: 'A transitional song connecting your known taste to new areas.' 
+        };
+      } else {
+        return { 
+          label: 'Discovery', 
+          color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
+          desc: 'A completely new song outside your typical playlist.' 
+        };
+      }
+    } else {
+      if (similarity >= 0.75) {
+        return { 
+          label: 'Familiar', 
+          color: 'bg-rose-500/10 text-rose-400 border-rose-500/20',
           desc: 'Matches your core listening profile.' 
         };
       } else if (similarity >= 0.45) {
         return { 
           label: 'Bridge', 
-          color: 'bg-purple-600 text-white border-purple-500',
+          color: 'bg-purple-500/10 text-purple-400 border-purple-500/20',
           desc: 'Shares attributes with your favorites.' 
         };
       } else {
         return { 
           label: 'Discovery', 
-          color: 'bg-white text-black border-neutral-200',
+          color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20',
           desc: 'Uncharted territory for your profile.' 
         };
       }
@@ -110,10 +107,12 @@ export const Player: React.FC = () => {
       {!isExpanded && (
         <div 
           onClick={() => setIsExpanded(true)}
-          className="absolute bottom-[60px] left-2 right-2 bg-neutral-900/95 backdrop-blur-md border border-neutral-800 rounded-xl px-4 py-2.5 flex items-center justify-between z-30 shadow-lg cursor-pointer hover:bg-neutral-800/90 transition-all select-none"
+          className={`absolute bottom-[60px] left-2 right-2 bg-neutral-900/95 backdrop-blur-md border rounded-xl px-4 py-2.5 flex items-center justify-between z-30 shadow-lg cursor-pointer hover:bg-neutral-800/90 transition-all select-none ${
+            isExploreMode ? 'border-purple-500/30' : 'border-neutral-800'
+          }`}
         >
           {/* Track Details */}
-          <div className="flex items-center space-x-3 overflow-hidden flex-1 mr-4">
+          <div className="flex items-center space-x-3 overflow-hidden flex-1 mr-4 text-left">
             <img 
               src={currentTrack.coverUrl} 
               alt={currentTrack.title}
@@ -127,8 +126,8 @@ export const Player: React.FC = () => {
 
           {/* Badge & Controls */}
           <div className="flex items-center space-x-3">
-            <span className={`text-[9px] px-2 py-0.5 rounded-full border border-opacity-30 tracking-wide font-semibold ${color}`}>
-              {label}
+            <span className={`text-[8px] px-2 py-0.5 rounded-full border border-opacity-35 tracking-wide font-bold uppercase ${color}`}>
+              {isExploreMode ? 'Explore' : label}
             </span>
             <button 
               onClick={(e) => {
@@ -153,7 +152,7 @@ export const Player: React.FC = () => {
           {/* Tiny Progress Bar at bottom of minimized bar */}
           <div className="absolute bottom-0 left-0 right-0 h-[2px] bg-neutral-800 rounded-b-xl overflow-hidden">
             <div 
-              className="h-full bg-spotify-green transition-all" 
+              className={`h-full transition-all ${isExploreMode ? 'bg-purple-500' : 'bg-spotify-green'}`}
               style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
             />
           </div>
@@ -165,22 +164,47 @@ export const Player: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-b from-neutral-900 to-black z-50 flex flex-col p-6 animate-slide-up select-none">
           {/* Header */}
           <div className="flex justify-between items-center mb-6">
-            <button onClick={() => setIsExpanded(false)} className="text-white hover:scale-105 transition-all">
+            <button onClick={() => setIsExpanded(false)} className="text-white hover:scale-105 transition-all flex items-center">
               <ChevronDown size={28} />
             </button>
-            <div className="text-center">
-              <span className="text-[10px] uppercase tracking-wider text-spotify-silver">
-                {isJourneyActive ? `${journeyIntent} Journey` : 'Now Playing'}
+            
+            {/* Explorer Toggle button (Screen 2 mockup) */}
+            <button
+              onClick={() => setExploreMode(!isExploreMode)}
+              className={`text-[8px] font-extrabold uppercase px-2.5 py-1.5 rounded border transition-all flex items-center space-x-1 ${
+                isExploreMode
+                  ? 'bg-spotify-green text-black border-spotify-green'
+                  : 'bg-neutral-950 text-spotify-silver border-neutral-800 hover:border-neutral-600'
+              }`}
+            >
+              <Sparkles size={8} fill={isExploreMode ? "currentColor" : "none"} />
+              <span>Explorer</span>
+            </button>
+
+            <div className="text-center min-w-0 px-2 flex-1">
+              <span className="text-[10px] uppercase tracking-wider text-spotify-silver truncate block">
+                {isExploreMode ? 'Explore Sandbox' : 'Now Playing'}
               </span>
-              {isJourneyActive && (
-                <div className="text-[11px] text-spotify-green font-semibold">
-                  Step {activeJourneyIndex + 1} of {journeyPath.length}
-                </div>
-              )}
+              <span className="text-[8px] text-neutral-500 font-bold block truncate mt-0.5">
+                {playlistName}
+              </span>
             </div>
+
+            {/* No Repeats Toggle (Screen 2 mockup) */}
+            <button
+              onClick={() => setNoRepeats(!isNoRepeats)}
+              className={`text-[8px] font-extrabold uppercase px-2.5 py-1.5 rounded border transition-all mr-2 ${
+                isNoRepeats
+                  ? 'bg-spotify-green text-black border-spotify-green'
+                  : 'bg-neutral-950 text-spotify-silver border-neutral-800 hover:border-neutral-600'
+              }`}
+            >
+              No Repeats
+            </button>
+
             <button 
               onClick={() => setShowDebugger(true)}
-              className={`text-white p-2 rounded-full transition-all hover:bg-neutral-800 ${isJourneyActive ? 'text-spotify-green animate-pulse' : 'text-neutral-400'}`}
+              className={`text-white p-2 rounded-full transition-all hover:bg-neutral-800 ${isExploreMode ? 'text-spotify-green animate-pulse' : 'text-neutral-400'}`}
               title="Show AI Debugger Console"
             >
               <BarChart2 size={22} />
@@ -189,7 +213,9 @@ export const Player: React.FC = () => {
 
           {/* Large Spinning Album Art */}
           <div className="flex-1 flex flex-col items-center justify-center py-4">
-            <div className="relative w-64 h-64 sm:w-72 sm:h-72 shadow-[0_20px_40px_rgba(0,0,0,0.6)] rounded-full border-[8px] border-neutral-900 overflow-hidden bg-neutral-950 flex items-center justify-center">
+            <div className={`relative w-64 h-64 sm:w-72 sm:h-72 shadow-[0_20px_40px_rgba(0,0,0,0.6)] rounded-full border-[8px] overflow-hidden bg-neutral-950 flex items-center justify-center transition-colors ${
+              isExploreMode ? 'border-purple-650' : 'border-neutral-900'
+            }`}>
               {/* Spinning Disc Effect */}
               <div 
                 className={`absolute w-full h-full bg-cover rounded-full transition-transform duration-1000 ${
@@ -206,28 +232,66 @@ export const Player: React.FC = () => {
 
           {/* Song Info & Recommendation Card */}
           <div className="space-y-4 mb-4">
-            <div className="flex justify-between items-center">
+            <div className="flex justify-between items-center text-left">
               <div className="overflow-hidden flex-1 mr-4">
                 <h2 className="text-xl font-bold text-white truncate">{currentTrack.title}</h2>
                 <p className="text-sm text-spotify-silver truncate mt-1">{currentTrack.artist}</p>
               </div>
-              <button 
-                onClick={() => toggleLike(currentTrack.id)}
-                className={`transition-all hover:scale-110 active:scale-95 ${
-                  isLiked ? 'text-spotify-green' : 'text-spotify-silver hover:text-white'
-                }`}
-              >
-                <Heart size={24} fill={isLiked ? 'currentColor' : 'none'} />
-              </button>
+
+              {/* Title controls: reject (X) and accept (Check) in explorer mode, or normal heart (Screen 2 mockup) */}
+              {isExploreMode ? (
+                <div className="flex items-center space-x-2 flex-shrink-0">
+                  {/* Reject (X) */}
+                  <button
+                    onClick={() => rejectTrack(currentTrack)}
+                    className="w-9 h-9 rounded-full border border-neutral-850 flex items-center justify-center text-rose-500 hover:text-rose-400 hover:bg-neutral-800/40 hover:scale-105 active:scale-95 transition-all shadow-md"
+                    title="Reject (Skip and nudge away)"
+                  >
+                    <X size={16} />
+                  </button>
+                  {/* Accept (Check) */}
+                  <button
+                    onClick={() => acceptTrack(currentTrack)}
+                    className={`w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md ${
+                      isLiked 
+                        ? 'bg-spotify-green text-black' 
+                        : 'bg-neutral-900 text-white border border-neutral-800 hover:border-neutral-600 hover:text-spotify-green'
+                    }`}
+                    title="Accept (Add to Liked and graduate)"
+                  >
+                    <Check size={16} />
+                  </button>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => toggleLike(currentTrack.id)}
+                  className={`transition-all hover:scale-110 active:scale-95 flex-shrink-0 ${
+                    isLiked ? 'text-spotify-green' : 'text-spotify-silver hover:text-white'
+                  }`}
+                >
+                  <Heart size={24} fill={isLiked ? 'currentColor' : 'none'} />
+                </button>
+              )}
             </div>
 
-            {/* AI Recommendation Context Box */}
-            <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-3 flex items-start space-x-3">
-              <div className={`mt-0.5 text-[9px] px-2 py-0.5 rounded-full border border-opacity-30 tracking-wide font-bold uppercase ${color}`}>
-                {label}
+            {/* AI Recommendation Context Box: Highlights in purple if Explore Mode is active */}
+            <div className={`border rounded-xl p-3 flex items-start space-x-3 transition-colors ${
+              isExploreMode 
+                ? 'bg-purple-950/20 border-purple-500/30' 
+                : 'bg-neutral-900/60 border-neutral-800'
+            }`}>
+              <div className={`mt-0.5 text-[8px] px-2 py-0.5 rounded-full border tracking-wide font-bold uppercase ${
+                isExploreMode 
+                  ? 'bg-purple-500/10 border-purple-500/20 text-purple-400' 
+                  : color
+              }`}>
+                {isExploreMode ? 'Explore Sandbox' : label}
               </div>
-              <p className="text-xs text-spotify-near-white flex-1 leading-relaxed">
-                {desc}
+              <p className="text-[11px] text-spotify-near-white flex-1 leading-relaxed text-left">
+                {isExploreMode 
+                  ? `Quarantined suggestion. Cosine similarity: ${(similarity * 100).toFixed(0)}% Match. Track features: ${currentTrack.bpm} BPM, key: ${currentTrack.key}. Accepted tracks graduate to permanent taste.` 
+                  : desc
+                }
               </p>
             </div>
           </div>
@@ -239,7 +303,7 @@ export const Player: React.FC = () => {
               className="w-full h-1 bg-neutral-800 rounded-full overflow-hidden cursor-pointer hover:h-1.5 transition-all relative group"
             >
               <div 
-                className="h-full bg-spotify-green transition-all" 
+                className={`h-full transition-all ${isExploreMode ? 'bg-purple-500' : 'bg-spotify-green'}`}
                 style={{ width: `${(currentTime / (duration || 1)) * 100}%` }}
               />
               <div 
@@ -276,7 +340,9 @@ export const Player: React.FC = () => {
 
               <button 
                 onClick={isPlaying ? pause : play}
-                className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md"
+                className={`w-14 h-14 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md ${
+                  isExploreMode ? 'bg-purple-500 text-white' : 'bg-white text-black'
+                }`}
                 title={isPlaying ? 'Pause' : 'Play'}
               >
                 {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}

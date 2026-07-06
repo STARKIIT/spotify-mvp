@@ -2,8 +2,6 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { Track, LIBRARY } from '../db/library';
 import { Vector, cosineSimilarity, updateVector } from '../utils/vectorMath';
 
-export type JourneyIntent = 'Focus' | 'Workout' | 'Relax' | 'Adventure' | 'Surprise Me';
-
 export interface DiscoveryHistoryItem {
   id: string;
   track: Track;
@@ -26,15 +24,23 @@ interface PlaybackContextType {
   history: Track[];
   discoveryHistory: DiscoveryHistoryItem[];
   
-  // AI DJ & Journey States
-  isJourneyActive: boolean;
-  journeyPath: Track[];
-  journeyIntent: JourneyIntent | null;
-  explorationStrength: number; // 0 (Safe) to 1 (Wild)
-  activeJourneyIndex: number;
+  // Explore Mode & Toggles
+  isExploreMode: boolean;
+  setExploreMode: (val: boolean) => void;
+  isNoRepeats: boolean;
+  setNoRepeats: (val: boolean) => void;
+  
+  // Taste Profiles
   temporaryTaste: Vector;
   permanentTaste: Vector;
   tasteLog: string[];
+  
+  // Playlist Mixer (Create Tab)
+  playlistName: string;
+  setPlaylistName: (name: string) => void;
+  playlistTracks: Track[];
+  addTrackToPlaylist: (track: Track) => void;
+  removeTrackFromPlaylist: (trackId: string) => void;
   
   // Controls
   playTrack: (track: Track, newQueue?: Track[]) => void;
@@ -47,19 +53,20 @@ interface PlaybackContextType {
   toggleLike: (trackId: string) => void;
   toggleRepeat: () => void;
   
-  // Journey Actions
-  startJourney: (intent: JourneyIntent, exploration: number, freshOnly: boolean) => void;
-  endJourney: () => void;
-  mergeTaste: () => void;
+  // Explore Mode Interactions (X and checkmark)
+  rejectTrack: (track: Track) => void;
+  acceptTrack: (track: Track) => void;
   
-  // Debug Log Helper
+  // Taste Graduation & Reset
+  mergeTaste: () => void;
+  resetTemporaryTaste: () => void;
   addDebugLog: (msg: string) => void;
 }
 
 const PlaybackContext = createContext<PlaybackContextType | undefined>(undefined);
 
-// Default starting permanent taste (leaning slightly Indie Rock / Lofi)
-const DEFAULT_PERMANENT_TASTE: Vector = [0.4, 0.6, 0.5, 0.5, 0.4];
+// Default starting permanent taste (leaning Lofi / Ambient)
+const DEFAULT_PERMANENT_TASTE: Vector = [0.5, 0.3, 0.5, 0.4, 0.4];
 
 export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -74,16 +81,18 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [history, setHistory] = useState<Track[]>([]);
   const [discoveryHistory, setDiscoveryHistory] = useState<DiscoveryHistoryItem[]>([]);
 
-  // AI & Recommendation State
-  const [isJourneyActive, setIsJourneyActive] = useState<boolean>(false);
-  const [journeyPath, setJourneyPath] = useState<Track[]>([]);
-  const [journeyIntent, setJourneyIntent] = useState<JourneyIntent | null>(null);
-  const [explorationStrength, setExplorationStrength] = useState<number>(0.5);
-  const [activeJourneyIndex, setActiveJourneyIndex] = useState<number>(0);
+  // Explore Toggles
+  const [isExploreMode, setExploreModeState] = useState<boolean>(false);
+  const [isNoRepeats, setNoRepeatsState] = useState<boolean>(false);
 
+  // Playlist Mixer state (Create tab)
+  const [playlistName, setPlaylistName] = useState<string>('My playlist #10');
+  const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
+
+  // Taste Profiles
   const [permanentTaste, setPermanentTaste] = useState<Vector>(DEFAULT_PERMANENT_TASTE);
   const [temporaryTaste, setTemporaryTaste] = useState<Vector>(DEFAULT_PERMANENT_TASTE);
-  const [tasteLog, setTasteLog] = useState<string[]>(['System initialized. Permanent taste loaded.']);
+  const [tasteLog, setTasteLog] = useState<string[]>(['System initialized. Taste profiles loaded.']);
 
   // Refs for HTML5 Audio
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -99,10 +108,10 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const onTimeUpdate = () => {
       setCurrentTime(audio.currentTime);
       
-      // RL Completion Signal: If track plays past 80% (or 30s for demo), trigger positive feedback
+      // Completion signal: if played 80% (or 30s for demo)
       if (!hasLoggedCompletion.current && audio.duration > 0) {
         const percentPlayed = audio.currentTime / audio.duration;
-        if (percentPlayed >= 0.8 || (audio.currentTime >= 30 && audio.duration > 30)) {
+        if (percentPlayed >= 0.8 || (audio.currentTime >= 20 && audio.duration > 20)) {
           triggerRLFeedback('complete', currentTrack);
           hasLoggedCompletion.current = true;
         }
@@ -133,7 +142,6 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     if (!audioRef.current || !currentTrack) return;
     
-    // If source changed, update it
     if (audioRef.current.src !== currentTrack.audioUrl) {
       audioRef.current.src = currentTrack.audioUrl;
       audioRef.current.load();
@@ -152,7 +160,23 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [currentTrack, isPlaying]);
 
-  // Volume synchronization
+  // Handle active explore state toggle
+  const setExploreMode = (val: boolean) => {
+    setExploreModeState(val);
+    if (val) {
+      // Initialize temporary session taste to permanent taste when entering Explore Mode
+      setTemporaryTaste(permanentTaste);
+      addDebugLog("Explore Mode activated. Created quarantined taste sandbox.");
+    } else {
+      addDebugLog("Explore Mode deactivated. Taste sandbox closed.");
+    }
+  };
+
+  const setNoRepeats = (val: boolean) => {
+    setNoRepeatsState(val);
+    addDebugLog(`No-repeat session toggle turned ${val ? 'ON' : 'OFF'}.`);
+  };
+
   const setVolume = (vol: number) => {
     const safeVol = Math.max(0, Math.min(1, vol));
     setVolumeState(safeVol);
@@ -165,7 +189,7 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setTasteLog(prev => [`[${new Date().toLocaleTimeString()}] ${msg}`, ...prev.slice(0, 49)]);
   };
 
-  // Helper to calculate average vectors of liked tracks
+  // Helper to recalculate permanent taste average
   const recalculatePermanentTaste = (updatedLikedIds: string[]) => {
     const likedTracks = LIBRARY.filter(t => updatedLikedIds.includes(t.id));
     if (likedTracks.length === 0) return;
@@ -183,29 +207,39 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   // Reinforcement Learning: Apply Feedback
-  const triggerRLFeedback = (signal: 'skip' | 'complete' | 'replay' | 'like', track: Track | null) => {
+  const triggerRLFeedback = (signal: 'skip' | 'complete' | 'replay' | 'like' | 'reject', track: Track | null) => {
     if (!track) return;
 
-    if (isJourneyActive) {
+    if (isExploreMode) {
       let weight = 0;
       let logMsg = '';
+      let outcome: 'Liked' | 'Skipped' | 'Heard' = 'Heard';
 
       switch (signal) {
+        case 'reject':
+          weight = -0.3; // Strong negative
+          logMsg = `Rejected "${track.title}" via HUD (-0.30 reward). Shifting session profile away.`;
+          outcome = 'Skipped';
+          break;
         case 'skip':
-          weight = -0.2; // Move away from this style
-          logMsg = `Skipped "${track.title}" early (-0.20 reward). Shifting temporary profile away.`;
+          weight = -0.2; // Regular skip
+          logMsg = `Skipped "${track.title}" early (-0.20 reward). Shifting session profile away.`;
+          outcome = 'Skipped';
           break;
         case 'complete':
-          weight = 0.1; // Succeeded
-          logMsg = `Completed listening to "${track.title}" (+0.10 reward). Reinforcing temporary profile.`;
+          weight = 0.1; // Complete
+          logMsg = `Completed listening to "${track.title}" (+0.10 reward). Reinforcing session profile.`;
+          outcome = 'Heard';
           break;
         case 'replay':
-          weight = 0.25; // Loved it
-          logMsg = `Replayed "${track.title}" (+0.25 reward). Shifting temporary profile closer.`;
+          weight = 0.25; // Replayed
+          logMsg = `Replayed "${track.title}" (+0.25 reward). Reinforcing session profile.`;
+          outcome = 'Heard';
           break;
         case 'like':
-          weight = 0.35; // Loved it permanently
-          logMsg = `Liked "${track.title}" (+0.35 reward). Adding permanent taste weight.`;
+          weight = 0.35; // Liked
+          logMsg = `Accepted "${track.title}" (+0.35 reward). Adding permanent taste weight.`;
+          outcome = 'Liked';
           break;
       }
 
@@ -218,8 +252,6 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Record in Discovery History
       setDiscoveryHistory(prev => {
         const existingIdx = prev.findIndex(item => item.track.id === track.id);
-        const outcome = signal === 'skip' ? 'Skipped' : signal === 'like' ? 'Liked' : 'Heard';
-        
         const newItem: DiscoveryHistoryItem = {
           id: track.id + '-' + Date.now(),
           track,
@@ -229,6 +261,7 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         
         if (existingIdx >= 0) {
           const updated = [...prev];
+          // Liked takes priority
           if (updated[existingIdx].outcome !== 'Liked' || outcome === 'Liked') {
             updated[existingIdx] = { ...updated[existingIdx], outcome };
           }
@@ -238,7 +271,7 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       });
     } else {
-      // In normal mode, only likes shift the taste vector permanently
+      // In standard mode, only likes modify the permanent taste
       if (signal === 'like') {
         addDebugLog(`Liked "${track.title}" in standard mode. Enhancing permanent taste.`);
       }
@@ -248,14 +281,13 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Play controls
   const playTrack = (track: Track, newQueue?: Track[]) => {
     if (currentTrack && currentTrack.id !== track.id) {
-      // If we are playing a different track, log skip if played for less than 15 seconds
+      // Log early skip if played for less than 15 seconds
       const secondsPlayed = (Date.now() - trackStartTimeRef.current) / 1000;
       if (secondsPlayed < 15 && currentTime < 15 && !hasLoggedCompletion.current) {
         triggerRLFeedback('skip', currentTrack);
       }
     }
 
-    // Update history
     if (currentTrack && currentTrack.id !== track.id) {
       setHistory(prev => [currentTrack, ...prev].slice(0, 30));
     }
@@ -268,6 +300,9 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (newQueue) {
       setQueue(newQueue.filter(t => t.id !== track.id));
+    } else if (isExploreMode) {
+      // Automatically generate Explore Mode recommendations if no queue is set
+      generateExploreQueue(track);
     }
   };
 
@@ -275,66 +310,64 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const pause = () => setIsPlaying(false);
 
   const next = () => {
-    // Check skip duration on current track before skipping
+    // Check skip duration before skipping
     const secondsPlayed = (Date.now() - trackStartTimeRef.current) / 1000;
     if (secondsPlayed < 15 && currentTime < 15 && !hasLoggedCompletion.current) {
       triggerRLFeedback('skip', currentTrack);
     }
 
-    if (isJourneyActive) {
-      // If in Journey Mode, we proceed down the pre-calculated Journey Path
-      const nextIndex = activeJourneyIndex + 1;
-      if (nextIndex < journeyPath.length) {
-        setActiveJourneyIndex(nextIndex);
-        const nextTrack = journeyPath[nextIndex];
-        playTrack(nextTrack);
-        addDebugLog(`Moving to Journey Step ${nextIndex + 1}/${journeyPath.length}: "${nextTrack.title}" (${nextTrack.genre})`);
-      } else {
-        // End of journey
-        addDebugLog("AI Journey completed! You reached the Hidden Gem.");
-        setIsPlaying(false);
-        setIsJourneyActive(false);
+    if (queue.length > 0) {
+      const nextTrack = queue[0];
+      setQueue(prev => prev.slice(1));
+      if (currentTrack) {
+        setHistory(prev => [currentTrack, ...prev].slice(0, 30));
       }
-    } else {
-      // Standard queue behavior
-      if (queue.length > 0) {
-        const nextTrack = queue[0];
-        setQueue(prev => prev.slice(1));
+      playTrack(nextTrack);
+    } else if (isExploreMode && currentTrack) {
+      // Dynamic Explore Mode queue generation: if queue runs out, pull a new recommendation!
+      const activeProfile = temporaryTaste;
+      let candidates = [...LIBRARY].filter(t => t.id !== currentTrack.id);
+      
+      if (isNoRepeats) {
+        const recentIds = history.map(t => t.id).concat([currentTrack.id]);
+        candidates = candidates.filter(t => !recentIds.includes(t.id));
+      }
+
+      if (candidates.length > 0) {
+        // Find track with best similarity
+        const scored = candidates.map(track => ({
+          track,
+          similarity: cosineSimilarity(activeProfile, track.embedding)
+        })).sort((a, b) => b.similarity - a.similarity);
+
+        const nextTrack = scored[0].track;
         if (currentTrack) {
           setHistory(prev => [currentTrack, ...prev].slice(0, 30));
         }
         playTrack(nextTrack);
+        addDebugLog(`Explore mode generated next candidate: "${nextTrack.title}" (${nextTrack.genre})`);
       } else {
         setIsPlaying(false);
       }
+    } else {
+      setIsPlaying(false);
     }
   };
 
   const prev = () => {
-    // If track is more than 3 seconds in, restart it
     if (audioRef.current && audioRef.current.currentTime > 3) {
       audioRef.current.currentTime = 0;
       setCurrentTime(0);
       trackStartTimeRef.current = Date.now();
-      // Reinforcement: Replay event
       triggerRLFeedback('replay', currentTrack);
     } else {
-      if (isJourneyActive) {
-        const prevIndex = activeJourneyIndex - 1;
-        if (prevIndex >= 0) {
-          setActiveJourneyIndex(prevIndex);
-          const prevTrack = journeyPath[prevIndex];
-          playTrack(prevTrack);
+      if (history.length > 0) {
+        const prevTrack = history[0];
+        setHistory(prev => prev.slice(1));
+        if (currentTrack) {
+          setQueue(prev => [currentTrack, ...prev]);
         }
-      } else {
-        if (history.length > 0) {
-          const prevTrack = history[0];
-          setHistory(prev => prev.slice(1));
-          if (currentTrack) {
-            setQueue(prev => [currentTrack, ...prev]);
-          }
-          playTrack(prevTrack);
-        }
+        playTrack(prevTrack);
       }
     }
   };
@@ -360,143 +393,82 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleLike = (trackId: string) => {
     const isLiked = likedTrackIds.includes(trackId);
-    let updated: string[];
+    let updatedLiked: string[];
 
     if (isLiked) {
-      updated = likedTrackIds.filter(id => id !== trackId);
+      updatedLiked = likedTrackIds.filter(id => id !== trackId);
     } else {
-      updated = [...likedTrackIds, trackId];
-      // Positive feedback for Liking a song
+      updatedLiked = [...likedTrackIds, trackId];
       const track = LIBRARY.find(t => t.id === trackId);
       if (track) {
         triggerRLFeedback('like', track);
       }
     }
 
-    setLikedTrackIds(updated);
-    recalculatePermanentTaste(updated);
+    setLikedTrackIds(updatedLiked);
+    recalculatePermanentTaste(updatedLiked);
   };
 
   const toggleRepeat = () => {
     setIsRepeating(!isRepeating);
   };
 
-  // AI Journey Management
-  const startJourney = (intent: JourneyIntent, exploration: number, freshOnly: boolean) => {
-    setIsJourneyActive(true);
-    setJourneyIntent(intent);
-    setExplorationStrength(exploration);
-    setActiveJourneyIndex(0);
-    
-    // Initialize temporary session taste to current permanent taste
-    setTemporaryTaste(permanentTaste);
-    addDebugLog(`Started AI Journey: [Intent: ${intent}] [Exploration: ${exploration.toFixed(2)}]`);
+  // Explore Mode Actions (X and checkmark)
+  const rejectTrack = (track: Track) => {
+    triggerRLFeedback('reject', track);
+    next();
+  };
 
-    // --- Path Planner Algorithm ---
-    // Paths are structured: 1. Familiar -> 2. Familiar/Bridge -> 3. Bridge -> 4. Discovery -> 5. Discovery -> 6. Hidden Gem
-    // Let's filter available tracks into bands based on cosine similarity to permanentTaste
-    
-    // Candidate pool
-    let candidates = [...LIBRARY];
-    if (freshOnly) {
-      // Exclude recently played songs (last 10 items in history)
-      const recentIds = history.slice(0, 10).map(t => t.id);
-      if (currentTrack) recentIds.push(currentTrack.id);
+  const acceptTrack = (track: Track) => {
+    // Like it
+    if (!likedTrackIds.includes(track.id)) {
+      toggleLike(track.id);
+    } else {
+      // Still log positive RL
+      triggerRLFeedback('like', track);
+    }
+  };
+
+  // Helper: generates a queue of 5 tracks around a seed song
+  const generateExploreQueue = (seed: Track) => {
+    let candidates = [...LIBRARY].filter(t => t.id !== seed.id);
+    if (isNoRepeats) {
+      const recentIds = history.map(t => t.id).concat([seed.id]);
       candidates = candidates.filter(t => !recentIds.includes(t.id));
     }
 
-    // Helper: Calculate similarity scores for all candidates
-    const scoredCandidates = candidates.map(track => {
-      const similarity = cosineSimilarity(permanentTaste, track.embedding);
-      return { track, similarity };
-    });
+    // Sort by similarity to temporaryTaste
+    const scored = candidates.map(track => ({
+      track,
+      similarity: cosineSimilarity(temporaryTaste, track.embedding)
+    })).sort((a, b) => b.similarity - a.similarity);
 
-    const path: Track[] = [];
-
-    // Step 1: Familiar (Highest similarity, similarity >= 0.8)
-    const familiarPool = scoredCandidates
-      .filter(c => c.similarity >= 0.75)
-      .sort((a, b) => b.similarity - a.similarity);
-    
-    if (familiarPool.length > 0) {
-      path.push(familiarPool[0].track);
-    } else {
-      // Fallback
-      path.push(LIBRARY[0]); // Fade Into Violet
-    }
-
-    // Step 2: Familiar/Bridge Transition (similarity ~ 0.7)
-    const bridge1Pool = scoredCandidates
-      .filter(c => c.similarity >= 0.6 && c.similarity < 0.75 && !path.includes(c.track))
-      .sort((a, b) => b.similarity - a.similarity);
-    
-    if (bridge1Pool.length > 0) {
-      path.push(bridge1Pool[0].track);
-    } else {
-      path.push(LIBRARY[2]); // Soft Focus
-    }
-
-    // Step 3: Pure Bridge (similarity ~ 0.5 - 0.6)
-    const bridge2Pool = scoredCandidates
-      .filter(c => c.similarity >= 0.45 && c.similarity < 0.6 && !path.includes(c.track))
-      .sort((a, b) => b.similarity - a.similarity);
-      
-    if (bridge2Pool.length > 0) {
-      path.push(bridge2Pool[0].track);
-    } else {
-      path.push(LIBRARY[9]); // Warm Vinyl
-    }
-
-    // Step 4: Discovery (similarity ~ 0.3 - 0.45)
-    const discovery1Pool = scoredCandidates
-      .filter(c => c.similarity >= 0.25 && c.similarity < 0.45 && !path.includes(c.track))
-      .sort((a, b) => a.similarity - b.similarity); // Pick closer to boundaries or random
-      
-    if (discovery1Pool.length > 0) {
-      path.push(discovery1Pool[0].track);
-    } else {
-      path.push(LIBRARY[12]); // Pulse Horizon
-    }
-
-    // Step 5: Deep Discovery (similarity ~ 0.15 - 0.3)
-    const discovery2Pool = scoredCandidates
-      .filter(c => c.similarity >= 0.15 && c.similarity < 0.35 && !path.includes(c.track))
-      .sort((a, b) => a.similarity - b.similarity);
-      
-    if (discovery2Pool.length > 0) {
-      // Pick a different one
-      const selected = discovery2Pool.find(c => !path.includes(c.track)) || discovery2Pool[0];
-      path.push(selected.track);
-    } else {
-      path.push(LIBRARY[16]); // Deep Focus Space
-    }
-
-    // Step 6: Hidden Gem (low popularity, low similarity to original, or high distance)
-    const gemPool = scoredCandidates
-      .filter(c => c.track.popularity <= 0.45 && !path.includes(c.track))
-      .sort((a, b) => a.similarity - b.similarity); // Wildest first
-      
-    if (gemPool.length > 0) {
-      path.push(gemPool[0].track);
-    } else {
-      path.push(LIBRARY[7]); // Basement Lights
-    }
-
-    setJourneyPath(path);
-    playTrack(path[0]);
-    addDebugLog(`AI Planner generated 6-step discovery map.\nPath: ${path.map(t=>t.title).join(' -> ')}`);
+    const newQueue = scored.slice(0, 5).map(s => s.track);
+    setQueue(newQueue);
+    addDebugLog(`Explore mode compiled 5 recommendations based on "${seed.title}".`);
   };
 
-  const endJourney = () => {
-    setIsJourneyActive(false);
-    setJourneyIntent(null);
-    setJourneyPath([]);
-    addDebugLog("AI Journey terminated.");
-  };
-
+  // Taste Graduation & Reset
   const mergeTaste = () => {
     setPermanentTaste(temporaryTaste);
-    addDebugLog("Merged temporary session discoveries into permanent taste profile.");
+    addDebugLog("Graduated discoveries: merged temporary session taste into permanent taste.");
+  };
+
+  const resetTemporaryTaste = () => {
+    setTemporaryTaste(permanentTaste);
+    addDebugLog("Reset temporary session taste back to permanent taste vector.");
+  };
+
+  // Playlist Mixer Actions (Create Tab)
+  const addTrackToPlaylist = (track: Track) => {
+    if (playlistTracks.some(t => t.id === track.id)) return;
+    setPlaylistTracks(prev => [...prev, track]);
+    addDebugLog(`Added "${track.title}" to "${playlistName}".`);
+  };
+
+  const removeTrackFromPlaylist = (trackId: string) => {
+    setPlaylistTracks(prev => prev.filter(t => t.id !== trackId));
+    addDebugLog(`Removed track from "${playlistName}".`);
   };
 
   return (
@@ -511,14 +483,26 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       queue,
       history,
       discoveryHistory,
-      isJourneyActive,
-      journeyPath,
-      journeyIntent,
-      explorationStrength,
-      activeJourneyIndex,
+      
+      // Explore Mode
+      isExploreMode,
+      setExploreMode,
+      isNoRepeats,
+      setNoRepeats,
+      
+      // Vectors
       temporaryTaste,
       permanentTaste,
       tasteLog,
+      
+      // Playlist Mixer
+      playlistName,
+      setPlaylistName,
+      playlistTracks,
+      addTrackToPlaylist,
+      removeTrackFromPlaylist,
+      
+      // Playback Controls
       playTrack,
       play,
       pause,
@@ -528,9 +512,14 @@ export const PlaybackProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setVolume,
       toggleLike,
       toggleRepeat,
-      startJourney,
-      endJourney,
+      
+      // RL HUD Actions
+      rejectTrack,
+      acceptTrack,
+      
+      // Taste actions
       mergeTaste,
+      resetTemporaryTaste,
       addDebugLog
     }}>
       {children}

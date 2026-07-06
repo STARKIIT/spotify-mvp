@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Terminal, TrendingUp } from 'lucide-react';
+import { Terminal, TrendingUp, X } from 'lucide-react';
 import { usePlayback } from '../context/PlaybackContext';
 import { cosineSimilarity } from '../utils/vectorMath';
 import { LIBRARY } from '../db/library';
@@ -11,13 +11,12 @@ interface AIDebuggerProps {
 
 export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
   const {
-    isJourneyActive,
+    isExploreMode,
     temporaryTaste,
     permanentTaste,
     tasteLog,
-    journeyPath,
-    activeJourneyIndex,
-    mergeTaste
+    mergeTaste,
+    currentTrack
   } = usePlayback();
 
   if (!isOpen) return null;
@@ -25,7 +24,7 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
   const featureNames = ['Acousticness 🎻', 'Energy ⚡', 'Valence ☀️', 'Tempo ⏱️', 'Electronica 🎛️'];
 
   // Helper to get similarity scores of library tracks relative to current active taste
-  const activeTaste = isJourneyActive ? temporaryTaste : permanentTaste;
+  const activeTaste = isExploreMode ? temporaryTaste : permanentTaste;
   const topRecommendations = [...LIBRARY]
     .map(track => ({
       track,
@@ -41,7 +40,7 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
       <div className="flex justify-between items-center border-b border-neutral-800 pb-3 mb-4 select-none">
         <div className="flex items-center space-x-2 text-spotify-green">
           <Terminal size={18} />
-          <span className="font-bold tracking-wider text-sm">RL RECOMMANDER CONSOLE</span>
+          <span className="font-bold tracking-wider text-sm">RL RECOMMENDER CONSOLE</span>
         </div>
         <button onClick={onClose} className="text-neutral-400 hover:text-white p-1">
           <X size={20} />
@@ -57,7 +56,7 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
         
         <div className="grid grid-cols-2 gap-4 bg-neutral-900 border border-neutral-800 rounded-xl p-3">
           {/* Permanent Taste */}
-          <div>
+          <div className="text-left">
             <h4 className="text-[10px] text-spotify-silver uppercase mb-2 font-bold">Permanent Taste</h4>
             <div className="space-y-2">
               {permanentTaste.map((val, idx) => (
@@ -78,10 +77,10 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
           </div>
 
           {/* Temporary Taste (Active Session) */}
-          <div>
+          <div className="text-left">
             <h4 className="text-[10px] text-spotify-green uppercase mb-2 font-bold flex items-center justify-between">
               <span>Session Taste (RL)</span>
-              {isJourneyActive && <span className="animate-pulse text-[8px] px-1.5 py-0.5 rounded bg-spotify-green/20 text-spotify-green border border-spotify-green/30">Active</span>}
+              {isExploreMode && <span className="animate-pulse text-[8px] px-1.5 py-0.5 rounded bg-spotify-green/20 text-spotify-green border border-spotify-green/30">Active</span>}
             </h4>
             <div className="space-y-2">
               {temporaryTaste.map((val, idx) => (
@@ -92,7 +91,7 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
                   </div>
                   <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden">
                     <div 
-                      className={`h-full transition-all duration-500 ${isJourneyActive ? 'bg-spotify-green' : 'bg-spotify-silver'}`} 
+                      className={`h-full transition-all duration-500 ${isExploreMode ? 'bg-spotify-green' : 'bg-spotify-silver'}`} 
                       style={{ width: `${val * 100}%` }}
                     />
                   </div>
@@ -103,15 +102,14 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
         </div>
 
         {/* Promotion Action */}
-        {isJourneyActive && (
-          <div className="flex justify-between items-center bg-spotify-green/10 border border-spotify-green/20 rounded-lg p-2.5">
-            <span className="text-[9px] text-neutral-300">Like discoveries? Graduate temporary session weights to your permanent profile:</span>
+        {isExploreMode && (
+          <div className="flex justify-between items-center bg-spotify-green/10 border border-spotify-green/20 rounded-lg p-2.5 text-left">
+            <span className="text-[9px] text-neutral-350 mr-2">Graduate temporary session taste weights to your permanent profile:</span>
             <button 
               onClick={() => {
                 mergeTaste();
-                // trigger simple notification logic
               }}
-              className="px-2 py-1 rounded bg-spotify-green hover:bg-spotify-green-hover text-black font-semibold text-[10px] uppercase select-none transition-all"
+              className="px-2 py-1 rounded bg-spotify-green hover:bg-spotify-green-hover text-black font-semibold text-[10px] uppercase select-none transition-all flex-shrink-0"
             >
               Merge Taste
             </button>
@@ -138,7 +136,7 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
                 <tr 
                   key={track.id} 
                   className={`border-b border-neutral-800/50 hover:bg-neutral-800/30 ${
-                    isJourneyActive && journeyPath[activeJourneyIndex]?.id === track.id ? 'bg-spotify-green/5 text-spotify-green font-bold' : 'text-neutral-300'
+                    currentTrack?.id === track.id ? 'bg-spotify-green/5 text-spotify-green font-bold' : 'text-neutral-300'
                   }`}
                 >
                   <td className="px-3 py-1.5 truncate max-w-[120px]">
@@ -156,21 +154,21 @@ export const AIDebugger: React.FC<AIDebuggerProps> = ({ isOpen, onClose }) => {
       </div>
 
       {/* Live RL Signal Logs */}
-      <div className="flex-1 flex flex-col min-h-0">
+      <div className="flex-1 flex flex-col min-h-0 select-text">
         <h3 className="text-white text-xs font-semibold uppercase tracking-wider mb-2">
           Reinforcement Learning Log Console
         </h3>
-        <div className="flex-1 bg-black border border-neutral-800 rounded-xl p-3 overflow-y-auto text-[10px] text-emerald-400 space-y-1.5 scrollbar-thin">
+        <div className="flex-1 bg-black border border-neutral-800 rounded-xl p-3 overflow-y-auto text-[10px] text-emerald-400 space-y-1.5 scrollbar-thin text-left">
           {tasteLog.length === 0 ? (
-            <span className="text-neutral-600">No signals recorded yet. Play/skip tracks to trigger RL rewards.</span>
+            <span className="text-neutral-600 font-semibold">No signals recorded yet. Play/skip tracks to trigger RL rewards.</span>
           ) : (
             tasteLog.map((log, index) => (
               <div 
                 key={index} 
                 className={`whitespace-pre-wrap leading-relaxed ${
-                  log.includes('early') ? 'text-red-400' : 
-                  log.includes('complete') ? 'text-emerald-400' : 
-                  log.includes('Replayed') ? 'text-purple-400' : 'text-neutral-400'
+                  log.includes('Rejected') || log.includes('early') ? 'text-rose-400 font-semibold' : 
+                  log.includes('Complete') || log.includes('Accepted') ? 'text-emerald-400 font-semibold' : 
+                  log.includes('Replayed') ? 'text-purple-400 font-semibold' : 'text-neutral-400'
                 }`}
               >
                 {log}
