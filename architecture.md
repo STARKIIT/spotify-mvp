@@ -8,6 +8,8 @@ This document outlines the technical architecture of the **Spotify AI-Discovery 
 
 The application is built as a **Single-Page Application (SPA)** using React, TypeScript, and TailwindCSS. It utilizes a **Client-Side-Only Architecture** to provide high-speed recommendation updates, instant state logging, and offline compatibility (via fallback mock generators) without requiring external servers or databases.
 
+![Spotify AI Architecture Diagram](/Users/likhityadav/.gemini/antigravity-ide/brain/38ba2a60-b341-480b-859c-936fd7cc21ce/spotify_ai_architecture_1783330736925.png)
+
 ```mermaid
 graph TD
     %% User Interactions
