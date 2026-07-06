@@ -1,0 +1,1 @@
+follow the architecture.md file and write test for all the phases u complete and test them before going ahead, also a maintain a log file. maintain a seperate folder for atifacts.
